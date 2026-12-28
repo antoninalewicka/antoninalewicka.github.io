@@ -5,7 +5,8 @@ export const siteConfig: SiteConfig = {
 	url: "https://antoninalewicka.github.io/",
 	title: "Antonina Lewicka",
 	author: "Antonina Lewicka",
-	description: "Personal engineering blog on platform engineering, developer tooling and AI",
+	description:
+		"Personal engineering blog on AI security, MCP, developer tooling and platform engineering",
 	lang: "en-GB",
 	ogLocale: "en_GB",
 	showLogo: false,
@@ -31,10 +32,6 @@ export const menuLinks: { path: string; title: string }[] = [
 	{
 		path: "/posts/",
 		title: "Blog",
-	},
-	{
-		path: "/notes/",
-		title: "Notes",
 	},
 ];
 
