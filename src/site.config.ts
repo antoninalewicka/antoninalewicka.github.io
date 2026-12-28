@@ -6,7 +6,7 @@ export const siteConfig: SiteConfig = {
 	title: "Antonina Lewicka",
 	author: "Antonina Lewicka",
 	description:
-		"Personal engineering blog on AI security, MCP, developer tooling and platform engineering",
+		"Personal engineering blog on AI security, developer tooling and platform engineering",
 	lang: "en-GB",
 	ogLocale: "en_GB",
 	showLogo: false,
