@@ -20,8 +20,21 @@ export default {
 							borderLeftWidth: "0",
 						},
 						code: {
-							border: "1px dotted #666",
-							borderRadius: "2px",
+							backgroundColor: "color-mix(in oklch, var(--color-global-text) 9%, transparent)",
+							borderRadius: "4px",
+							padding: "0.15em 0.35em",
+							fontWeight: "500",
+						},
+						"code::before": {
+							content: '""',
+						},
+						"code::after": {
+							content: '""',
+						},
+						"pre code": {
+							backgroundColor: "transparent",
+							padding: "0",
+							borderRadius: "0",
 						},
 						kbd: {
 							"&:where([data-theme='dark'], [data-theme='dark'] *)": {

@@ -8,7 +8,7 @@ export const siteConfig: SiteConfig = {
 	description: "Personal engineering blog on platform engineering, developer tooling and AI",
 	lang: "en-GB",
 	ogLocale: "en_GB",
-	showLogo: true,
+	showLogo: false,
 	date: {
 		options: {
 			day: "numeric",
