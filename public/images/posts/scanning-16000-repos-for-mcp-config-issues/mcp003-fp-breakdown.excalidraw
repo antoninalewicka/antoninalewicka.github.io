@@ -1,0 +1,246 @@
+{
+  "type": "excalidraw",
+  "version": 2,
+  "source": "mcplint-blog-generator",
+  "elements": [
+    {
+      "id": "el-1",
+      "type": "text",
+      "x": 28,
+      "y": 19,
+      "text": "Hardening MCP003 on 2,062 real alerts (measured on v1.3.0)",
+      "fontSize": 19,
+      "fontFamily": 1,
+      "strokeColor": "#1e293b"
+    },
+    {
+      "id": "el-2",
+      "type": "rectangle",
+      "x": 28,
+      "y": 128,
+      "width": 186,
+      "height": 102,
+      "strokeColor": "#1e293b",
+      "backgroundColor": "#f8fafc",
+      "fillStyle": "solid",
+      "strokeWidth": 1.7,
+      "roughness": 1,
+      "roundness": {
+        "type": 3
+      },
+      "opacity": 100
+    },
+    {
+      "id": "el-3",
+      "type": "text",
+      "x": 121,
+      "y": 145,
+      "text": "Raw MCP003",
+      "fontSize": 15,
+      "fontFamily": 1,
+      "strokeColor": "#1e293b"
+    },
+    {
+      "id": "el-4",
+      "type": "text",
+      "x": 121,
+      "y": 172.5,
+      "text": "2,062 findings",
+      "fontSize": 13.5,
+      "fontFamily": 3,
+      "strokeColor": "#1e293b"
+    },
+    {
+      "id": "el-5",
+      "type": "text",
+      "x": 121,
+      "y": 198,
+      "text": "(899 repos / 5.4%)",
+      "fontSize": 12,
+      "fontFamily": 3,
+      "strokeColor": "#64748b"
+    },
+    {
+      "id": "el-6",
+      "type": "arrow",
+      "x": 216,
+      "y": 158,
+      "width": 70,
+      "height": -36,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          70,
+          -36
+        ]
+      ],
+      "strokeColor": "#64748b",
+      "strokeWidth": 1.7,
+      "endArrowhead": "arrow",
+      "opacity": 100
+    },
+    {
+      "id": "el-7",
+      "type": "arrow",
+      "x": 216,
+      "y": 198,
+      "width": 70,
+      "height": 58,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          70,
+          58
+        ]
+      ],
+      "strokeColor": "#b91c1c",
+      "strokeWidth": 1.7,
+      "endArrowhead": "arrow",
+      "opacity": 100
+    },
+    {
+      "id": "el-8",
+      "type": "rectangle",
+      "x": 292,
+      "y": 62,
+      "width": 560,
+      "height": 134,
+      "strokeColor": "#64748b",
+      "backgroundColor": "#f1f5f9",
+      "fillStyle": "solid",
+      "strokeWidth": 1.5,
+      "roughness": 1,
+      "roundness": {
+        "type": 3
+      },
+      "opacity": 100
+    },
+    {
+      "id": "el-9",
+      "type": "text",
+      "x": 312,
+      "y": 74.5,
+      "text": "60.6% Eliminated in v1.3.0 (1,249 of 1,372 confirmed FPs)",
+      "fontSize": 14.5,
+      "fontFamily": 1,
+      "strokeColor": "#1e293b"
+    },
+    {
+      "id": "el-10",
+      "type": "text",
+      "x": 312,
+      "y": 101,
+      "text": "- Placeholders: YOUR_*, REPLACE_WITH_*, MY_TOKEN, sk-...",
+      "fontSize": 12,
+      "fontFamily": 3,
+      "strokeColor": "#1e293b"
+    },
+    {
+      "id": "el-11",
+      "type": "text",
+      "x": 312,
+      "y": 123,
+      "text": "- Short (<6 chars) & templates: <TOKEN>, {{secret}}, [key]",
+      "fontSize": 12,
+      "fontFamily": 3,
+      "strokeColor": "#1e293b"
+    },
+    {
+      "id": "el-12",
+      "type": "text",
+      "x": 312,
+      "y": 145,
+      "text": "- Repeated masks (xxxxxx), config words & token-limit keys",
+      "fontSize": 12,
+      "fontFamily": 3,
+      "strokeColor": "#1e293b"
+    },
+    {
+      "id": "el-13",
+      "type": "text",
+      "x": 312,
+      "y": 167,
+      "text": "- Local .json/.pem file paths & AzureCliCredential names",
+      "fontSize": 12,
+      "fontFamily": 3,
+      "strokeColor": "#1e293b"
+    },
+    {
+      "id": "el-14",
+      "type": "rectangle",
+      "x": 292,
+      "y": 212,
+      "width": 560,
+      "height": 108,
+      "strokeColor": "#b91c1c",
+      "backgroundColor": "#fef2f2",
+      "fillStyle": "solid",
+      "strokeWidth": 1.6,
+      "roughness": 1,
+      "roundness": {
+        "type": 3
+      },
+      "opacity": 100
+    },
+    {
+      "id": "el-15",
+      "type": "text",
+      "x": 312,
+      "y": 224.5,
+      "text": "527 High-Confidence Real Secrets - 401 repos (2.40%)",
+      "fontSize": 14.5,
+      "fontFamily": 1,
+      "strokeColor": "#b91c1c"
+    },
+    {
+      "id": "el-16",
+      "type": "text",
+      "x": 312,
+      "y": 251,
+      "text": "289 exact prefixes: 72 Supabase, 42 Context7, 40 sk-*,",
+      "fontSize": 12,
+      "fontFamily": 3,
+      "strokeColor": "#1e293b"
+    },
+    {
+      "id": "el-17",
+      "type": "text",
+      "x": 312,
+      "y": 273,
+      "text": "28 JWT, 24 GitHub PAT, 21 AIza*, 20 Firecrawl + 238 high-entropy",
+      "fontSize": 12,
+      "fontFamily": 3,
+      "strokeColor": "#1e293b"
+    },
+    {
+      "id": "el-18",
+      "type": "text",
+      "x": 312,
+      "y": 295,
+      "text": "v1.3.0 misses 0 verified real secrets",
+      "fontSize": 12,
+      "fontFamily": 3,
+      "strokeColor": "#1e3a5f"
+    },
+    {
+      "id": "el-19",
+      "type": "text",
+      "x": 28,
+      "y": 336,
+      "text": "Plus 138 ambiguous UUID/custom tokens (82 repos) and ~123 edge-case FPs left for future tuning.",
+      "fontSize": 12,
+      "fontFamily": 1,
+      "strokeColor": "#64748b"
+    }
+  ],
+  "appState": {
+    "viewBackgroundColor": "#ffffff"
+  },
+  "files": {}
+}
