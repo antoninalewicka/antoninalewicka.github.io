@@ -6,7 +6,7 @@ tags: ["mcp", "security", "ai", "devsecops"]
 draft: true
 ---
 
-Last week I wrote about [why MCP config files are effectively executable code](/posts/mcp-json-is-executable-code/). To see how common those issues actually are, I pulled 19,964 config files (44,370 server entries) from 16,735 public GitHub repos and ran [mcplint](https://github.com/antoninalewicka/mcplint) on them.
+Last time I wrote about [why MCP config files are effectively executable code](/posts/mcp-json-is-executable-code/). To see how common those issues actually are, I pulled 19,964 config files (44,370 server entries) from 16,735 public GitHub repos and ran [mcplint](https://github.com/antoninalewicka/mcplint) on them.
 
 The short version: 39.9% of repos run unpinned package runners like `npx` or `uvx`, and 470 repos (2.81%) have hardcoded API keys or tokens committed directly in their MCP config files. Unpinned Docker images, `--no-sandbox` flags and sensitive host mounts showed up too, just less often.
 
@@ -128,7 +128,7 @@ My first pass on this dataset used an older 13-rule build and hit way more false
 
 ### 1. Placeholder noise in `MCP003` (`2,062` → `813`)
 
-In that first run, `MCP003` fired 2,062 times across 899 repos. Only 527 of those (401 repos) looked like real credentials — the other 1,372 (66.5%) were false positives, mostly from starter templates and local configs:
+In that first run, `MCP003` fired 2,062 times across 899 repos. Only 527 of those (401 repos) looked like real credentials; the other 1,372 (66.5%) were false positives, mostly from starter templates and local configs:
 
 ![Auditing 2,062 raw MCP003 secret alerts: 1,249 false positives eliminated in v1.3.0 vs 527 verified real secrets](/images/posts/scanning-16000-repos-for-mcp-config-issues/mcp003-fp-breakdown.svg)
 
@@ -144,7 +144,7 @@ In `v1.3.0`, `MCP011` skips placeholder URLs and downgrades local/dev database U
 
 ### 3. OAuth 2.1 and public docs servers in `MCP008` (`9,077` warnings → `4,712` info)
 
-`MCP008` flags remote `https://` URLs without static `headers`. Before `v1.3.0`, it was a `warning` and fired 9,077 times across 4,775 repos. Almost half of those were OAuth 2.1 servers like `api.githubcopilot.com` (1,021), `mcp.supabase.com` (666), `mcp.sentry.dev` (295) and `mcp.figma.com` (280), where the editor handles auth on its own. Many of them were OAuth 2.1 servers like `api.githubcopilot.com` (1,021), `mcp.supabase.com` (666), `mcp.sentry.dev` (295) and `mcp.figma.com` (280), where the editor handles auth on its own. Others were public docs servers like `mcp.context7.com` (636), `learn.microsoft.com` (455) and `docs.mcp.cloudflare.com` (138).
+`MCP008` flags remote `https://` URLs without static `headers`. Before `v1.3.0`, it was a `warning` and fired 9,077 times across 4,775 repos. Almost half of those were OAuth 2.1 servers like `api.githubcopilot.com` (1,021), `mcp.supabase.com` (666), `mcp.sentry.dev` (295) and `mcp.figma.com` (280), where the editor handles auth on its own. Others were public docs servers like `mcp.context7.com` (636), `learn.microsoft.com` (455) and `docs.mcp.cloudflare.com` (138).
 
 For `v1.3.0`, I lowered `MCP008` to `info` and added an allowlist for known OAuth 2.1 and public docs hosts. That cut `MCP008` findings by 48.1%, so it mostly flags custom or internal endpoints now.
 
@@ -165,5 +165,5 @@ Looking through the files, I also saw 316 `.vscode/mcp.json` configs asking for 
 If you keep `.mcp.json`, `.vscode/mcp.json` or `.cursor/mcp.json` in Git, a few basic habits avoid most of what showed up here:
 
 - Pin package and Docker versions instead of using `@latest` or unpinned `npx`/`uvx`/`bunx` commands.
-- Keep secrets out of `env`, `headers`, `args` and URLs — use `${ENV_VAR}` or editor `${input:...}` prompts (with `"password": true`).
+- Keep secrets out of `env`, `headers`, `args` and URLs: use `${ENV_VAR}` or editor `${input:...}` prompts (with `"password": true`).
 - Check MCP configs in pre-commit or CI with [mcplint](https://github.com/antoninalewicka/mcplint), `gitleaks` or whatever scanner you already run.
