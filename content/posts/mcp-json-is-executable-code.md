@@ -318,4 +318,4 @@ Once dozens of engineers are configuring their own MCP servers, reviewing indivi
 
 Before adding new tooling, open your project's `.mcp.json` and your editor's global MCP config. Check for hardcoded tokens, unpinned `npx -y` commands, shell wrappers and broad paths like `~` or `/`. Fixing those takes a couple of minutes.
 
-In the next post, I'll share what showed up when I scanned over 1,300 public GitHub repositories for these exact patterns.
+In the next post, I'll share what showed up when I scanned over 16,000 public GitHub repositories for these exact patterns.
