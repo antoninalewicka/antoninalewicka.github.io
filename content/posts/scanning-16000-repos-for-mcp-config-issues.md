@@ -3,7 +3,6 @@ title: "I scanned 16,735 GitHub repos for MCP config mistakes"
 description: "Unpinned package runners in 39.9% of repos, 629 leaked secrets across 470 repos and what the dataset taught me while building mcplint v1.3.0."
 publishDate: "31 Dec 2026"
 tags: ["mcp", "security", "ai", "devsecops"]
-draft: true
 ---
 
 Last time I wrote about [why MCP config files are effectively executable code](/posts/mcp-json-is-executable-code/). To see how common those issues actually are, I pulled 19,964 config files (44,370 server entries) from 16,735 public GitHub repos and ran [mcplint](https://github.com/antoninalewicka/mcplint) on them.
