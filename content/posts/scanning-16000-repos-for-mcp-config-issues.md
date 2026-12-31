@@ -155,7 +155,7 @@ This only covers public GitHub repos and committed project configs. It misses pr
 
 83.1% of the repos have `0–9` stars, since most larger projects do not commit MCP configs (yet?). And `mcplint` only checks static JSON files, so it will not catch runtime issues like tool poisoning, prompt injection or overly broad OAuth scopes.
 
-Looking through the files, I also saw 316 `.vscode/mcp.json` configs asking for tokens, keys or passwords in `inputs` without `"password": true`, so VS Code shows what you type in plaintext. `mcplint` does not check for that yet, though I plan to add it.
+Looking through the files, I also saw 316 `.vscode/mcp.json` configs asking for tokens, keys or passwords in `inputs` without `"password": true`, so VS Code shows what you type in plaintext. `mcplint` does not check for that yet, though I plan to add it in `v1.4.0`.
 
 ---
 
