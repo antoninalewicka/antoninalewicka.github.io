@@ -17,7 +17,7 @@ Code sandboxes solve this by running untrusted code in an isolated, disposable e
 There are three common ways to isolate untrusted code on Linux:
 
 - **Docker:** fast to start, but every container on a machine shares the host's Linux kernel, so a kernel bug can expose the host.
-- **Virtual machines:** each workload gets its own OS and kernel. Much stronger isolation, just heavier and slower to boot.
+- **Virtual machines:** each workload gets its own OS and kernel. Isolation is much stronger, though they are heavier and slower to boot.
 - **gVisor:** still runs containers, but intercepts system calls (files, memory, networking) instead of passing them straight to the host kernel. Startup stays close to Docker without exposing the real host OS.
 
 You can run gVisor on your own servers, or use a managed service like Gemini Platform Sandboxes where Google runs it behind an API.
@@ -99,7 +99,7 @@ All three modes returned an empty env var list and blocked both URLs, so code in
 
 ![Three-layer identity and trust boundary between Agent App, Google Managed Sandbox Service and Untrusted gVisor Container](/images/posts/what-a-gvisor-sandbox-isolates/three-layer-identity.svg)
 
-That covers what the sandbox isolates for you. Here are four areas that still stay on your application.
+The sandbox handles host and cloud isolation well, but four things still stay on your application.
 
 ---
 
@@ -244,7 +244,7 @@ When I checked Cloud Audit Logs after running my tests (with default project set
 }
 ```
 
-Turning on `DATA_WRITE` adds matching `data_access` entries for `ExecuteCode` and `ExecuteSandboxEnvironment` with the same API-level metadata (who called which sandbox and when), still without the child processes, files or `stdout` from inside the container. If you need an audit trail of what an agent actually ran and printed, your backend has to log the submitted code, tool outputs and user or session ID itself.
+Turning on `DATA_WRITE` adds `data_access` entries for `ExecuteCode` and `ExecuteSandboxEnvironment` with the same API-level metadata (who called which sandbox and when). Even then, child processes, `/workspace` files and `stdout` from inside the container are not logged.
 
 ---
 
@@ -264,7 +264,6 @@ One detail from testing: [Google's sandbox lifecycle docs](https://docs.cloud.go
 
 ## Wrapping up
 
-Overall, Gemini Platform Sandboxes feel like a solid tool for running untrusted agent code. Having managed gVisor containers, blocked outbound internet and no GCP credentials inside the container takes care of the hardest infrastructure parts, even with a few quirks and limits like no `pause()` in Code Execution, long default TTLs and audit logs stopping at the API boundary.
+Gemini Platform Sandboxes are a solid tool for running untrusted agent code. Managed gVisor containers, blocked outbound internet and no GCP credentials inside the container take care of the hardest infrastructure parts. They do have a few quirks and limits, like no `pause()` in Code Execution, long default TTLs and audit logs that stop at the API boundary.
 
-The main thing to keep in mind is that a sandbox does not replace a well-written application. Keeping sessions separate, handling `stdout` and generated files carefully, logging what runs in your own backend and cleaning up idle sandboxes are still part of the app you build around it.
-
+Still, a sandbox does not replace a well-written application. Keeping sessions separate, handling `stdout` and generated files carefully, logging runs in your own backend and cleaning up idle sandboxes are all still part of the app you build around it.
