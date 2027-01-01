@@ -30,7 +30,7 @@ I link to real repos as examples throughout the post, except for leaked credenti
 
 ## What the MCP config ecosystem looks like
 
-![MCP ecosystem snapshot across 19,964 files and 44,370 server entries](/images/posts/scanning-16000-repos-for-mcp-config-issues/mcp-ecosystem-snapshot.svg)
+![MCP ecosystem snapshot across 19,964 files and 44,370 server entries](/images/posts/scanning-16000-repos-for-mcp-config-issues/mcp-ecosystem-snapshot.png)
 
 Nearly 70% of the 44,370 server entries run as local OS subprocesses (`stdio`), 27.8% use HTTP or Streamable HTTP and only 2.1% still use legacy SSE. Among local runners, `npx` (14,897) is bigger than `node` (2,618), `uvx` (2,412), `docker` (1,295), `python`/`python3` (1,279) and `bunx` (422) put together.
 
@@ -44,7 +44,7 @@ In `env` and `headers` blocks, most values are still written directly as plain s
 
 Across all 16,735 repos, `mcplint` reported 25,523 findings (18,152 errors, 2,659 warnings and 4,712 info) and all 17 rules triggered at least once. 43.7% of repos (7,310) had at least one `error` and 50.9% (8,519) had an `error` or `warning`.
 
-![Top 5 MCP config security findings across 16,735 GitHub repositories](/images/posts/scanning-16000-repos-for-mcp-config-issues/mcp-findings-by-rule.svg)
+![Top 5 MCP config security findings across 16,735 GitHub repositories](/images/posts/scanning-16000-repos-for-mcp-config-issues/mcp-findings-by-rule.png)
 
 | Rule | What it checks | Severity | Findings | Repos | % |
 | --- | --- | --- | ---: | ---: | ---: |
@@ -86,7 +86,7 @@ Docker configs look the same (`MCP002`, 3.3% / 554 repos), with unpinned `ghcr.i
 
 `MCP003` flagged 678 repos (4.1%) across `env`, `headers` and CLI `args`. After checking the flagged values by key prefix and entropy, 470 repos (2.81%) had 629 likely real credentials (527 in `env`/`headers` and 102 in CLI `args` flags like `--access-token`, `--api-key`, `--figma-api-key` and `--header Authorization`):
 
-![371 leaked keys matching known provider prefixes across public MCP configs](/images/posts/scanning-16000-repos-for-mcp-config-issues/mcp-leaked-providers.svg)
+![371 leaked keys matching known provider prefixes across public MCP configs](/images/posts/scanning-16000-repos-for-mcp-config-issues/mcp-leaked-providers.png)
 
 - 371 keys matching known provider prefixes, led by Supabase PATs (`sbp_...`, 106), Context7 (`ctx7sk-...`, 66), OpenAI/Anthropic/OpenRouter (`sk-...`, 40), JWTs (`eyJ...`, 34), GitHub PATs (`ghp_...` / `github_pat_...`, 25), Google/Gemini (`AIza...`, 21), Firecrawl (`fc-...`, 20), Brave Search (`BSA...`, 13) and Figma (`figd_...`, 11), plus smaller counts for Tavily, Perplexity, Render, Stripe, Notion, Slack, Hugging Face, Resend and Atlassian.
 - 258 long random-looking tokens (20+ high-entropy characters or 32+ hex characters) in `Authorization` headers, API key env vars and CLI flags.
@@ -132,7 +132,7 @@ My first pass on this dataset used an older 13-rule build and hit way more false
 
 In that first run, `MCP003` fired 2,062 times across 899 repos. Only 527 of those (401 repos) looked like real credentials; the other 1,372 (66.5%) were false positives, mostly from starter templates and local configs:
 
-![Auditing 2,062 raw MCP003 secret alerts: 1,249 false positives eliminated in v1.3.0 vs 527 verified real secrets](/images/posts/scanning-16000-repos-for-mcp-config-issues/mcp003-fp-breakdown.svg)
+![Auditing 2,062 raw MCP003 secret alerts: 1,249 false positives eliminated in v1.3.0 vs 527 verified real secrets](/images/posts/scanning-16000-repos-for-mcp-config-issues/mcp003-fp-breakdown.png)
 
 Over 900 of the false positives were copied templates (a lot of them from `claude-task-master`) with placeholders like `YOUR_*`, `REPLACE_WITH_*`, `MY_TOKEN` or `sk-...`. Another 282 were short strings or template syntax like `<TOKEN>`, `{{secret}}` and `[KEY]`. On top of that, the rule was flagging `xxxxxxx` masks, config keys like `MAX_TOKENS`, `.json`/`.pem` paths (`GOOGLE_APPLICATION_CREDENTIALS`) and auth class names like `AzureCliCredential`.
 

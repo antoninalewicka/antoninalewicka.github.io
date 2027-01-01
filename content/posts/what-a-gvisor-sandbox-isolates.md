@@ -26,7 +26,7 @@ MicroVMs such as Firecracker or Kata close much of the boot-time gap while keepi
 
 You can run gVisor on your own servers, or use a managed service like Gemini Platform Sandboxes where Google runs it behind an API.
 
-![Comparison of Regular Docker, gVisor Sandbox and Virtual Machine isolation layers](/images/posts/what-a-gvisor-sandbox-isolates/docker-vs-gvisor-vs-vm.svg)
+![Comparison of Regular Docker, gVisor Sandbox and Virtual Machine isolation layers](/images/posts/what-a-gvisor-sandbox-isolates/docker-vs-gvisor-vs-vm.png)
 
 ---
 
@@ -111,7 +111,7 @@ https://example.com -> BLOCKED (URLError)
 
 This is a sanity check of the default boundaries (kernel, env vars, metadata server and outbound HTTP), not a kernel-escape audit. Code Execution also runs as `uid=0` (`root`), while Shell runs as `appuser` (`uid=999`) with no `sudo` (in BYOC, it depends on the `USER` instruction in your Dockerfile). Root inside gVisor does not give host root access, since syscalls terminate in gVisor's user-space Sentry, but it does let code modify system files or installed Python packages inside that container for the rest of its lifetime.
 
-![Three-layer identity and trust boundary between Agent App, Google Managed Sandbox Service and Untrusted gVisor Container](/images/posts/what-a-gvisor-sandbox-isolates/three-layer-identity.svg)
+![Three-layer identity and trust boundary between Agent App, Google Managed Sandbox Service and Untrusted gVisor Container](/images/posts/what-a-gvisor-sandbox-isolates/three-layer-identity.png)
 
 The sandbox covers the host, network and GCP credentials. Above that layer, your app still owns four things: state, output handling, logging and cleanup.
 
@@ -143,7 +143,7 @@ print(os.listdir("/tmp"))  # ['summary.csv', ...]
 
 Cleaning up global variables or `/tmp` is not enough to make a reused sandbox safe either. Imported modules stay cached in `sys.modules`, so if an earlier run monkey-patches a library function in memory (such as `pandas.read_csv`), a fresh `import` in the next request still runs the modified version without raising an error.
 
-![Code Execution shared Python memory and /tmp leaking from User A to User B when reusing a sandbox](/images/posts/what-a-gvisor-sandbox-isolates/sandbox-memory-bleed.svg)
+![Code Execution shared Python memory and /tmp leaking from User A to User B when reusing a sandbox](/images/posts/what-a-gvisor-sandbox-isolates/sandbox-memory-bleed.png)
 
 ### Persistent files on disk (Shell and BYOC)
 
@@ -164,7 +164,7 @@ python3 -c "import csv"
 # prints: untrusted code executed from /workspace/csv.py
 ```
 
-![Persistent /workspace in Shell and BYOC allowing /workspace/csv.py to shadow Python stdlib import csv](/images/posts/what-a-gvisor-sandbox-isolates/sandbox-workspace-shadowing.svg)
+![Persistent /workspace in Shell and BYOC allowing /workspace/csv.py to shadow Python stdlib import csv](/images/posts/what-a-gvisor-sandbox-isolates/sandbox-workspace-shadowing.png)
 
 ### How to handle it in your app
 
@@ -181,7 +181,7 @@ Turning off outbound internet does not close the data path out of the sandbox. E
 - **Indirect prompt injection through `stdout`:** if a script reads an untrusted CSV, PDF or Git repo containing hidden instructions and prints them, the model sees that text in its next turn and may follow it by calling other tools outside the sandbox (sending email, writing to a database or calling an internal API).
 - **Unsafe generated files:** returning agent-generated artifacts directly carries three common risks. **HTML and SVG** can embed JavaScript, so serving them from your app's own origin gives that script access to the logged-in user's session (XSS). **CSV** cells starting with `=`, `+`, `-` or `@` are evaluated as formulas in Excel and similar spreadsheets. **Oversized files** can exhaust memory or disk if your backend reads them back without checking size limits first.
 
-![Untrusted sandbox output: how stdout or generated files from an offline sandbox can still affect the LLM or end users](/images/posts/what-a-gvisor-sandbox-isolates/sandbox-return-channel.svg)
+![Untrusted sandbox output: how stdout or generated files from an offline sandbox can still affect the LLM or end users](/images/posts/what-a-gvisor-sandbox-isolates/sandbox-return-channel.png)
 
 ### How to handle it in your app
 
@@ -214,7 +214,7 @@ How you handle idle time depends on the mode. Code Execution has no `pause()`, a
 
 Shell and BYOC do support `pause()`, `resume()` and disk snapshots, so you can pause a sandbox during idle periods instead of paying for compute. Testing Shell turned up a mismatch with the docs: [Google's lifecycle docs](https://docs.cloud.google.com/gemini/platform/scale/sandbox/manage-sandboxes) say requests to a paused sandbox fail until you call `resume()`, but in practice sending a command returns `503 UNAVAILABLE` and starts resuming the sandbox automatically. Calling `resume()` yourself right after that `503` then fails with `400 FAILED_PRECONDITION`, so waiting briefly and retrying the command is simpler.
 
-![Idle sandbox lifecycle: Code Execution staying running until 14-day TTL versus Shell and BYOC pause and auto-resume](/images/posts/what-a-gvisor-sandbox-isolates/sandbox-idle-lifecycle.svg)
+![Idle sandbox lifecycle: Code Execution staying running until 14-day TTL versus Shell and BYOC pause and auto-resume](/images/posts/what-a-gvisor-sandbox-isolates/sandbox-idle-lifecycle.png)
 
 ---
 

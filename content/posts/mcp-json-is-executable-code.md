@@ -26,7 +26,7 @@ Whichever client you use, each server entry relies on one of two transports:
 1. **STDIO (local):** The client spawns an OS subprocess (`command`, `args`, `env`) on your machine with your user permissions.
 2. **Streamable HTTP:** The client sends JSON-RPC requests to an HTTP endpoint (usually remote, sometimes local), optionally with custom headers or OAuth tokens. It replaces the older HTTP+SSE transport.
 
-![How .mcp.json spawns local STDIO subprocesses or calls remote Streamable HTTP endpoints](/images/posts/mcp-json-is-executable-code/mcp-json-anatomy.svg)
+![How .mcp.json spawns local STDIO subprocesses or calls remote Streamable HTTP endpoints](/images/posts/mcp-json-is-executable-code/mcp-json-anatomy.png)
 
 In April 2026, [OX Security published research](https://labs.cloudsecurityalliance.org/research/csa-research-note-mcp-stdio-rce-agentic-infrastructure-20260/) covering the official TypeScript, Python, Java and Rust MCP SDKs (~150 million downloads). Across all of them, STDIO transport executes whatever OS command is in the config *before* any MCP handshake happens — if the binary isn't even an MCP server, the SDK only reports an error after the command has already run.
 
@@ -40,7 +40,7 @@ None of those servers has to be malicious on its own. If your agent reads a publ
 
 This actually happened in May 2025: [Invariant Labs demonstrated](https://invariantlabs.ai/blog/mcp-github-vulnerability) a prompt injection hidden in a public GitHub issue that hijacked the official GitHub MCP server and pushed contents of a private repository into a public PR.
 
-![The Lethal Trifecta: Private Data, Untrusted Input and External Comms wired by mcp.json](/images/posts/mcp-json-is-executable-code/mcp-lethal-trifecta.svg)
+![The Lethal Trifecta: Private Data, Untrusted Input and External Comms wired by mcp.json](/images/posts/mcp-json-is-executable-code/mcp-lethal-trifecta.png)
 
 In practice, `mcp.json` is usually where all three get wired together.
 
@@ -254,7 +254,7 @@ If you run a local HTTP MCP server and bind it to `--host 0.0.0.0` instead of `1
 
 Even on `127.0.0.1`, a local HTTP server that skips `Origin` header checks can be reached by any website open in your browser via DNS rebinding — the same local-exposure pattern behind `CVE-2025-49596` in MCP Inspector. Because of this, the [MCP Streamable HTTP specification](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports) requires servers to validate the `Origin` header on incoming connections and reject invalid origins.
 
-![How local HTTP MCP servers get exposed via 0.0.0.0 on shared Wi-Fi or DNS rebinding to 127.0.0.1](/images/posts/mcp-json-is-executable-code/mcp-localhost-exposure.svg)
+![How local HTTP MCP servers get exposed via 0.0.0.0 on shared Wi-Fi or DNS rebinding to 127.0.0.1](/images/posts/mcp-json-is-executable-code/mcp-localhost-exposure.png)
 
 ---
 
@@ -273,7 +273,7 @@ A clean `mcp.json` only helps at setup time. Once the servers are running, a few
 
 You don't need extra tooling to fix most of these issues. Start with basic Git and token hygiene, then add automated checks and isolation as you connect more servers.
 
-![Three stages of MCP defense: In Git and PR, on connect and at runtime](/images/posts/mcp-json-is-executable-code/mcp-defense-layers.svg)
+![Three stages of MCP defense: In Git and PR, on connect and at runtime](/images/posts/mcp-json-is-executable-code/mcp-defense-layers.png)
 
 ### 1. Git review and token hygiene
 
