@@ -28,9 +28,7 @@ export default defineConfig({
 	integrations: [
 		expressiveCode(expressiveCodeOptions),
 		icon(),
-		sitemap({
-			filter: (page) => !page.includes("/notes/"),
-		}),
+		sitemap(),
 		mdx(),
 		robotsTxt(),
 		webmanifest({
