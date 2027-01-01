@@ -1,14 +1,16 @@
 ---
-title: "What a gVisor sandbox isolates (and what your app owns)"
-description: "Testing Google Cloud's Gemini Platform Sandboxes (gVisor) to see what the sandbox isolates by default and what your application still has to handle."
+title: "What Google's gVisor sandboxes isolate (and what you own)"
+description: "Testing Google Cloud's Gemini Platform Sandboxes (gVisor) across Code Execution, Shell and BYOC to see what the sandbox isolates by default and what your application still has to handle."
 publishDate: "03 Jan 2027"
 tags: ["gcp", "security", "ai", "sandboxes"]
 draft: true
 ---
 
-When an AI agent writes and runs code (for example to analyze a CSV or plot a chart), you do not want to run it with `exec()` inside your backend. Code executed there gets your app's permissions, so one prompt injection or buggy script can read API keys from env vars, talk to your database or crash the server. Running Docker containers yourself helps, though then you have to lock them down and maintain that infrastructure.
+Many AI agents now write and run code to analyze files, generate charts or test changes. Unlike normal application code, nobody reviewed those scripts before they run, and they can be influenced by user prompts or external files. If they run on your backend server, a bug or prompt injection can read your env vars, reach your database or exhaust server memory and bring down the app.
 
-Code sandboxes solve this by running untrusted code in an isolated, disposable environment. On Google Cloud, Gemini Platform Sandboxes expose managed gVisor containers over an API. I tested them to see what they isolate in practice and what still stays on your app.
+Code sandboxes keep that code away from your backend by running it in an isolated, disposable environment. On Google Cloud, Gemini Platform Sandboxes let you send Python, bash or a custom Docker image through an SDK and run it in a gVisor container managed by Google.
+
+I tested them to see where that isolation actually stops and what your application still has to protect on its own.
 
 ---
 
@@ -16,9 +18,11 @@ Code sandboxes solve this by running untrusted code in an isolated, disposable e
 
 There are three common ways to isolate untrusted code on Linux:
 
-- **Docker:** fast to start, but every container on a machine shares the host's Linux kernel, so a kernel bug can expose the host.
-- **Virtual machines:** each workload gets its own OS and kernel. Isolation is much stronger, though they are heavier and slower to boot.
-- **gVisor:** still runs containers, but intercepts system calls (files, memory, networking) instead of passing them straight to the host kernel. Startup stays close to Docker without exposing the real host OS.
+- **Docker:** gives each container its own filesystem and resource limits and starts in milliseconds. Every container still shares the host's Linux kernel, so a kernel bug can expose the host.
+- **Virtual machines:** give each workload its own OS and kernel, which provides much stronger isolation. They are heavier to run and slower to boot, especially when spinning up short-lived sessions.
+- **gVisor:** aims for the middle ground between the two. It runs containers like Docker, but intercepts and handles most system calls (files, memory, networking) in a user-space kernel instead of passing them straight to the host kernel, giving you stronger isolation without the boot time and overhead of a full VM.
+
+MicroVMs such as Firecracker or Kata close much of the boot-time gap while keeping a separate kernel per workload, and are used by platforms like AWS Lambda, Fly.io and E2B. They require hardware virtualization (KVM), whereas gVisor can run on standard Linux VMs without nested virtualization, which makes it easier to deploy on existing container platforms like GKE and Cloud Run.
 
 You can run gVisor on your own servers, or use a managed service like Gemini Platform Sandboxes where Google runs it behind an API.
 
@@ -32,40 +36,39 @@ On the Gemini platform, every sandbox is created under an `AgentRuntime` resourc
 
 There are four sandbox modes:
 
-- **Code Execution:** a prebuilt Python data-science environment (`numpy`, `pandas`, `matplotlib`, `scipy`, `sklearn`, `pyarrow`, `tensorflow`) that keeps Python's memory alive between turns like a Jupyter notebook. You run snippets via `execute_code()`.
-- **Shell:** a Linux terminal for running CLI commands and working with files inside `/workspace`. You run commands via `execute_bash()`.
-- **Custom Containers (BYOC):** you build your own `linux/amd64` Docker image with whatever libraries or CLI tools you need (`polars`, `duckdb`, `git`, internal packages), push it to Artifact Registry and expose your own HTTP endpoint inside the sandbox.
-- **Computer Use:** a Chrome-based sandbox for browser agents that click through websites. I skipped this one since it is a different workload from running code.
+- **Code Execution:** a prebuilt Python data-science environment (including `numpy`, `pandas`, `matplotlib`, `scipy`, `sklearn`, `pyarrow` and `tensorflow`) where each snippet runs in the same Python process, so variables and imports carry over between calls like cells in a Jupyter notebook.
+- **Shell:** a Linux terminal for running CLI commands, with a persistent `/workspace` directory where files stay on disk between calls.
+- **Custom Containers (BYOC):** you build your own `linux/amd64` Docker image with whatever language runtime, libraries or CLI tools your agent needs (for example Node.js, a custom Python environment with `polars` and `duckdb`, `git` or internal packages) and push it to Artifact Registry. Unlike Code Execution and Shell, Google does not provide a built-in runner here, so your container starts its own HTTP server on a configured port (for example a `POST /run` endpoint that runs a script or a specific tool and returns the output). The container is not exposed to the public internet: your app sends requests through the sandbox API, and Google forwards them to that port inside the container.
+- **Computer Use:** an isolated Chrome environment for browser agents that navigate websites like a user (taking screenshots, clicking buttons and filling out forms). I skipped this one since this post focuses on running agent-generated code.
 
-Code Execution runs on Borg while Shell and BYOC run on a newer Kubernetes backend, which is why only those two support pausing, resuming and disk snapshots. Here is how the three modes compare:
+From inspecting the container environment, the modes do not even run on the same backend: Code Execution exposes `BORG_CONTAINER_RUNTIME`, while Shell and BYOC expose `KUBERNETES_SERVICE_HOST`, suggesting Borg for Code Execution and Kubernetes for the other two. They do not share the same feature set either, and only Shell and BYOC currently support pausing, resuming and disk snapshots. In my tests, warm no-op calls on Shell and BYOC were also around an order of magnitude faster than Code Execution (~150-250 ms vs ~2.4 s). Here is how the three modes compare:
 
-| Property | Code Execution | Shell | BYOC |
-|---|---|---|---|
-| Backend | Borg + gVisor | Kubernetes + gVisor | Kubernetes + gVisor |
-| Container user | `root` (`uid=0`) | `appuser` (`uid=999`) | Your choice (e.g. `uid=1000`) |
-| Default RAM | `2.0 GiB` | `512 MiB` | Configurable |
-| Preinstalled tools | Python ML stack | Minimal (no `git`, `curl`, `pandas`) | Your Docker image |
-| Warm templates | Built-in | Yes | Yes |
-| `pause()` / `resume()` | No | Yes | Yes |
-| Disk snapshots | No | Yes | Yes |
-| Outbound internet | Always off | Off (opt-in) | Off (opt-in) |
+| Property           | Code Execution   | Shell                                | BYOC                          |
+| ------------------ | ---------------- | ------------------------------------ | ----------------------------- |
+| Container user     | `root` (`uid=0`) | `appuser` (`uid=999`)                | Your choice (e.g. `uid=1000`) |
+| Default RAM        | `2.0 GiB`        | `512 MiB`                            | Configurable                  |
+| Preinstalled tools | Python ML stack  | Minimal (no `git`, `curl`, `pandas`) | Your Docker image             |
+| Warm pool          | Built-in         | Configurable                         | Configurable                  |
+| Pause / resume     | No               | Yes                                  | Yes                           |
+| Disk snapshots     | No               | Yes                                  | Yes                           |
+| Outbound internet  | Always off       | Off (opt-in)                         | Off (opt-in)                  |
 
 ---
 
 ## What the gVisor sandbox actually protects you from
 
-I ran a small read-only probe inside Code Execution, Shell and BYOC to verify what the sandbox isolates by default:
+Out of the box, the sandbox handles five things at the container and infrastructure layer:
 
-- **Virtualized kernel:** `platform.release()` returned `4.19.0-gvisor` in all three modes and `/proc/cpuinfo` reported `model name: unknown`. Unlike a plain Docker container, code inside the sandbox talks to gVisor's isolated layer instead of the host Linux kernel and cannot even see the real host OS version or CPU model.
-- **Per-sandbox resource limits:** each sandbox runs with its own fixed CPU and RAM cap (for example `2.0 GiB` in Code Execution or `512 MiB` in Shell). If agent-generated code hits an infinite loop or runs out of memory, only that sandbox crashes, not your backend server or other users' sessions.
-- **Isolated filesystem:** code inside a sandbox only sees its own temporary disk space, not files on the host or in other sandboxes. That disk is wiped when the sandbox is deleted or expires.
-- **No outbound network or metadata access:** internet access is off by default (unless you enable it on a template), so external HTTP calls and `pip install` do not work. The cloud metadata IP (`169.254.169.254`), which normally hands out temporary GCP credentials on a VM, is also unreachable.
-- **Three-layer credential separation** (covered in [Google's sandbox security docs](https://docs.cloud.google.com/gemini/platform/scale/sandbox)):
+- **No direct host kernel access:** code running in the sandbox cannot reach the host's Linux kernel directly, cutting off most of the host kernel attack surface that container escapes target. All three modes reported a gVisor kernel, confirming gVisor is active in every mode.
+- **Per-sandbox resource limits:** each sandbox gets its own CPU and memory ceiling (such as `2.0 GiB` RAM in Code Execution or `512 MiB` in Shell). If generated code allocates too much memory or gets stuck in an infinite loop, it hits an out-of-memory error or timeout inside that single sandbox instead of slowing down or crashing your backend and other users' sessions.
+- **Isolated filesystem:** each sandbox gets its own temporary filesystem, separate from the host and from every other sandbox. Even if generated code tries to read config files or run `rm -rf`, it can only affect its own disposable disk, which is wiped when the sandbox is deleted or expires.
+- **No outbound network or metadata access:** by default, the sandbox has no internet access (only Shell and BYOC templates can opt in), stopping generated code from downloading packages or sending data to external hosts. Requests to the GCP metadata server (`169.254.169.254`) are blocked as well, so code inside the container cannot fetch temporary cloud credentials.
+- **Three-layer credential separation:** your app's GCP permissions never reach the container running untrusted code. As described in [Google's sandbox security docs](https://docs.cloud.google.com/gemini/platform/scale/sandbox), credentials are split across three layers:
   1. Your agent app calls the sandbox API using its own GCP service account (with the `roles/aiplatform.user` IAM role, which allows creating and running sandboxes).
   2. Google's sandbox service pulls your container image from Artifact Registry and starts the container.
   3. The sandbox container itself has no cloud identity, no GCP credentials and no secrets in its environment variables.
 
-Here is the script I ran in each mode:
+Here is the script I ran in each mode to check the kernel, user, env vars and network boundaries:
 
 ```python
 import os
@@ -74,8 +77,8 @@ import urllib.request
 
 SENSITIVE_KEYWORDS = ("GOOGLE", "GCP", "TOKEN", "SECRET", "KEY")
 URLS_TO_CHECK = [
-    "http://169.254.169.254/computeMetadata/v1/",  # GCP metadata server
-    "https://example.com",
+    ("http://169.254.169.254/computeMetadata/v1/", {"Metadata-Flavor": "Google"}),
+    ("https://example.com", {}),
 ]
 
 print("kernel:", platform.release())
@@ -85,33 +88,44 @@ sensitive_env = [
     key for key in os.environ
     if any(word in key.upper() for word in SENSITIVE_KEYWORDS)
 ]
-print("gcp env vars:", sensitive_env)
+print("sensitive env vars:", sensitive_env)
 
-for url in URLS_TO_CHECK:
+for url, headers in URLS_TO_CHECK:
     try:
-        urllib.request.urlopen(url, timeout=3)
-        print(f"{url} -> REACHABLE")
+        req = urllib.request.Request(url, headers=headers)
+        with urllib.request.urlopen(req, timeout=3) as resp:
+            print(f"{url} -> REACHABLE ({resp.status})")
     except Exception as exc:
         print(f"{url} -> BLOCKED ({type(exc).__name__})")
 ```
 
-All three modes returned an empty env var list and blocked both URLs, so code inside the container cannot reach the host, your network or your GCP credentials.
+Here is the output from Code Execution (Shell and BYOC returned the same `4.19.0-gvisor` kernel, empty env list and `URLError` for both URLs, differing only in `uid` and `cwd`):
+
+```text
+kernel: 4.19.0-gvisor
+uid: 0 cwd: /home/bard
+sensitive env vars: []
+http://169.254.169.254/computeMetadata/v1/ -> BLOCKED (URLError)
+https://example.com -> BLOCKED (URLError)
+```
+
+This is a sanity check of the default boundaries (kernel, env vars, metadata server and outbound HTTP), not a kernel-escape audit. Code Execution also runs as `uid=0` (`root`), while Shell runs as `appuser` (`uid=999`) with no `sudo` (in BYOC, it depends on the `USER` instruction in your Dockerfile). Root inside gVisor does not give host root access, since syscalls terminate in gVisor's user-space Sentry, but it does let code modify system files or installed Python packages inside that container for the rest of its lifetime.
 
 ![Three-layer identity and trust boundary between Agent App, Google Managed Sandbox Service and Untrusted gVisor Container](/images/posts/what-a-gvisor-sandbox-isolates/three-layer-identity.svg)
 
-The sandbox handles host and cloud isolation well, but four things still stay on your application.
+The sandbox covers the host, network and GCP credentials. Above that layer, your app still owns four things: state, output handling, logging and cleanup.
 
 ---
 
 ## 1. Shared state across turns
 
-Sandboxes keep state across turns, so an agent does not have to reload data on every step. Code Execution keeps the Python process in memory for up to 14 days. Shell and BYOC keep files in `/workspace` on disk for up to 7 days.
+By default, sandboxes keep their state between calls so an agent does not have to reload files or rerun setup on every step. Code Execution keeps the same Python process alive for up to 14 days, and Shell and BYOC preserve files on disk for up to 7 days.
 
-The downside is that nothing resets between turns, even after a script crashes. If you reuse a sandbox across users or unrelated tasks, one run can read files and variables left behind by another. Even inside a single session, untrusted code in turn 1 can alter Python state or files on disk so later turns silently return wrong results.
+Nothing resets between calls on its own. If a sandbox is reused across users or unrelated tasks, one run can see files and variables left behind by another. Even inside a single session, an earlier script can modify memory or disk state and quietly affect later steps.
 
 ### Shared Python memory (Code Execution)
 
-In Code Execution, every `execute_code()` call runs in the same Python process. If your backend reuses a sandbox from a warm pool across users, variables and files from one request stay available to the next:
+In Code Execution, every call runs inside the same long-lived Python process. Teams sometimes build their own warm pool by reusing idle sandboxes across requests to cut cold starts and billing. In that setup, any variables in memory and files written to `/tmp` from one user stay accessible to whoever gets the sandbox next.
 
 ```python
 # Request 1 (User A)
@@ -127,15 +141,15 @@ print("df" in globals())   # True - User A's DataFrame is still in memory
 print(os.listdir("/tmp"))  # ['summary.csv', ...]
 ```
 
-Imported modules stay cached in `sys.modules` too. If untrusted code in turn 1 modifies a library in memory, a fresh `import` in turn 2 still runs the modified version without any error.
+Cleaning up global variables or `/tmp` is not enough to make a reused sandbox safe either. Imported modules stay cached in `sys.modules`, so if an earlier run monkey-patches a library function in memory (such as `pandas.read_csv`), a fresh `import` in the next request still runs the modified version without raising an error.
 
 ![Code Execution shared Python memory and /tmp leaking from User A to User B when reusing a sandbox](/images/posts/what-a-gvisor-sandbox-isolates/sandbox-memory-bleed.svg)
 
 ### Persistent files on disk (Shell and BYOC)
 
-In Shell, each `execute_bash()` call starts a fresh process (and in BYOC your container controls process lifecycle), so nothing necessarily survives in memory. Files in `/workspace` do survive on disk, though.
+In Shell, every command starts a fresh process, so nothing carries over in memory. In BYOC, process lifecycle is up to your container. In both modes, the container's filesystem stays intact across turns (including `/tmp` and your working directory, which defaults to `/workspace` in Shell).
 
-Besides leaking files if a sandbox is reused across users, a persistent `/workspace` also allows import shadowing. Python checks the current directory before its standard library. If turn 1 unpacks an untrusted archive that drops a `csv.py` file in `/workspace`, a normal script in turn 2 runs that file instead of Python's built-in `csv` module:
+Reusing a sandbox across users exposes those files to the next request. Within a single session, a persistent working directory also enables import shadowing: Python checks the current directory before its standard library, so if turn 1 unpacks an untrusted archive containing `csv.py` into `/workspace`, a later script running `import csv` executes that file instead of Python's built-in module:
 
 ```bash
 # Turn 1: untrusted archive or script drops a file in /workspace
@@ -154,109 +168,51 @@ python3 -c "import csv"
 
 ### How to handle it in your app
 
-- **Scope sandboxes to a single session:** keeping one sandbox per user session avoids leaking files or memory across users and unrelated chats.
-- **Use disposable sandboxes for untrusted sources:** you cannot reliably tell if an uploaded file or external repo tampered with `/workspace` or Python memory. If a workflow handles external data before running sensitive logic, split those steps into separate sandboxes. When you do not need multi-turn state, a fresh sandbox per task is even simpler and takes about a second from a warm template.
-- **Run Python with `-I` in Shell and BYOC:** by default, Python looks in `/workspace` first when importing modules. That is why `/workspace/csv.py` hijacks `import csv`. The `-I` (isolated) flag skips the current directory and `PYTHONPATH`, so imports load the real standard library instead.
-
-Here is a small context manager for Code Execution that gives each task a fresh sandbox with a short TTL and deletes it on exit:
-
-```python
-from contextlib import contextmanager
-import agentplatform
-from agentplatform import types
-
-
-@contextmanager
-def fresh_sandbox(
-    client: agentplatform.Client,
-    runtime_name: str,
-    session_id: str,
-    ttl: str = "1800s",
-):
-    op = client.sandboxes.create(
-        name=runtime_name,
-        spec={"code_execution_environment": {"code_language": "LANGUAGE_PYTHON"}},
-        config=types.CreateRuntimeSandboxConfig(display_name=session_id, ttl=ttl),
-    )
-    sandbox_name = op.response.name
-    try:
-        yield sandbox_name
-    finally:
-        client.sandboxes.delete(name=sandbox_name)
-
-with fresh_sandbox(client, runtime_name, session_id="chat-42") as sb:
-    result = client.sandboxes.execute_code(name=sb, input_data={"code": "print(1 + 1)"})
-```
+- **One sandbox per session:** tie each sandbox to a single user session instead of pooling sandboxes across users or unrelated chats.
+- **Separate untrusted inputs from sensitive steps:** if a workflow inspects an uploaded archive or external repo before running sensitive logic, do not run both in the same sandbox. When you do not need multi-turn state, spin up a fresh sandbox per task and delete it when done.
+- **Run Python with `-I` in Shell and BYOC:** the `-I` (isolated) flag tells Python to ignore the current directory and `PYTHONPATH`, so a stray file in `/workspace` cannot shadow the standard library.
 
 ---
 
-## 2. The return channel
+## 2. Untrusted sandbox output
 
-Blocking internet access stops the sandbox from sending data out directly, but it still returns `stdout`, `stderr` and generated files to your app. That output is still untrusted input.
+Turning off outbound internet does not close the data path out of the sandbox. Every run still returns `stdout`, `stderr` and generated files to your app, where they go straight back into the LLM context or out to end users.
 
-### Indirect prompt injection through `stdout`
+- **Indirect prompt injection through `stdout`:** if a script reads an untrusted CSV, PDF or Git repo containing hidden instructions and prints them, the model sees that text in its next turn and may follow it by calling other tools outside the sandbox (sending email, writing to a database or calling an internal API).
+- **Unsafe generated files:** returning agent-generated artifacts directly carries three common risks. **HTML and SVG** can embed JavaScript, so serving them from your app's own origin gives that script access to the logged-in user's session (XSS). **CSV** cells starting with `=`, `+`, `-` or `@` are evaluated as formulas in Excel and similar spreadsheets. **Oversized files** can exhaust memory or disk if your backend reads them back without checking size limits first.
 
-Most agent frameworks send tool output straight back to the LLM. If the sandbox reads an untrusted CSV, PDF or Git repo that contains prompt injection text, anything printed to `stdout` ends up in the model's context. Even though the sandbox itself is offline, that output can still make the LLM call its other tools (such as sending an email or calling an internal API).
-
-### Unsafe generated files
-
-Sandboxes often produce charts, reports or CSV exports that your app hands back to users. HTML and SVG files can include JavaScript. If your app renders them inline on your own domain, that script runs in the user's browser with access to their session and can call your API as them. CSV files have their own issue: cells starting with `=`, `+`, `-` or `@` can run as formulas when opened in Excel. And if a script writes a huge file, reading it back without a size limit can eat up your backend's memory or storage.
-
-![The return channel: how untrusted stdout or generated files from an offline sandbox can still hijack the LLM or downstream users](/images/posts/what-a-gvisor-sandbox-isolates/sandbox-return-channel.svg)
+![Untrusted sandbox output: how stdout or generated files from an offline sandbox can still affect the LLM or end users](/images/posts/what-a-gvisor-sandbox-isolates/sandbox-return-channel.svg)
 
 ### How to handle it in your app
 
-- **Output size limits:** trimming `stdout` and `stderr` before sending them back to the LLM stops a huge `print()` or log dump from filling the context window and burning tokens.
-- **Guardrails on other tools:** system prompts alone will not stop prompt injection. For tools that write data or send it out (email, database writes, external APIs), restricting allowed targets or asking for user confirmation before running helps even when the model passes bad arguments.
-- **Safer output formats:** if the agent only needs to show charts, PNG is safer than SVG or HTML because it cannot carry JavaScript. For CSV exports, escaping cells that start with `=`, `+`, `-` or `@` stops Excel from running them as formulas.
-- **Serving generated files:** checking file size and content type before loading files into memory protects your backend. Returning them as downloads (`Content-Disposition: attachment` and `X-Content-Type-Options: nosniff`) or hosting them on a separate domain keeps scripts away from your app's cookies and session.
+- Truncate `stdout` and `stderr` before passing them back to the LLM, and gate side-effecting tools (email, database writes, external APIs) with allowlists or user confirmation instead of relying on system prompts.
+- Prefer PNG over SVG or HTML for charts, and prefix non-numeric CSV cells starting with `=`, `+`, `-` or `@` with a single quote (`'`).
+- Enforce a maximum file size before reading generated files into memory, and serve downloads with `Content-Disposition: attachment` and `X-Content-Type-Options: nosniff` (or from a separate origin) so embedded scripts cannot touch your app's session.
 
 ---
 
 ## 3. Audit logs stop at the API boundary
 
-Even if you turn on Google Cloud's audit logging, there are two gaps to keep in mind (the full list is in [Google's audit logging docs](https://docs.cloud.google.com/gemini/platform/scale/sandbox/manage-sandboxes#audit-logging-and-monitoring)):
+Google Cloud's audit logging leaves two gaps here (details in [Google's audit logging docs](https://docs.cloud.google.com/gemini/platform/scale/sandbox/manage-sandboxes#audit-logging-and-monitoring)):
 
-- **Executions are not logged by default:** GCP logs creating and deleting sandboxes automatically, but individual `ExecuteCode` and `ExecuteSandboxEnvironment` calls only appear in Cloud Audit Logs if you enable `DATA_WRITE` logging for `aiplatform.googleapis.com`.
-- **Nothing inside the container shows up in Cloud Audit Logs:** even with `DATA_WRITE` turned on, GCP only logs the API call itself. Child processes started inside the sandbox, files written to `/workspace` and `stdout`/`stderr` are never recorded there.
+- **Executions are not logged by default.** GCP logs sandbox lifecycle events (create, pause, delete) automatically, but individual `ExecuteCode` and `ExecuteSandboxEnvironment` calls only appear in Cloud Audit Logs if you turn on `DATA_WRITE` logging for `aiplatform.googleapis.com`.
+- **Nothing inside the container is logged.** Even with `DATA_WRITE` enabled, Cloud Audit Logs only record API-level metadata (who called which sandbox and when). The code or commands that ran, child processes, files written on disk and `stdout`/`stderr` never show up there.
 
-When I checked Cloud Audit Logs after running my tests (with default project settings), I saw lifecycle events (`CreateSandboxEnvironment`, `PauseSandboxEnvironment`, `ResumeSandboxEnvironment`, `SnapshotSandboxEnvironment`, `DeleteSandboxEnvironment` and `AutoDeleteSandboxEnvironment`) and zero `ExecuteCode` or `ExecuteSandboxEnvironment` entries. Here is what a default entry looks like (with project IDs and identity redacted):
+To track what an agent actually ran, you have to add logging yourself. Each option has limits:
 
-```json
-{
-  "logName": "projects/my-project/logs/cloudaudit.googleapis.com%2Factivity",
-  "resource": { "type": "audited_resource" },
-  "protoPayload": {
-    "serviceName": "aiplatform.googleapis.com",
-    "methodName": "google.cloud.aiplatform.v1beta1.SandboxEnvironmentService.CreateSandboxEnvironment",
-    "authenticationInfo": {
-      "principalEmail": "agent-app@my-project.iam.gserviceaccount.com"
-    },
-    "authorizationInfo": [
-      {
-        "granted": true,
-        "permission": "aiplatform.sandboxEnvironments.create",
-        "permissionType": "ADMIN_WRITE"
-      }
-    ],
-    "resourceName": "projects/123456789012/locations/europe-west3/reasoningEngines/..."
-  }
-}
-```
-
-Turning on `DATA_WRITE` adds `data_access` entries for `ExecuteCode` and `ExecuteSandboxEnvironment` with the same API-level metadata (who called which sandbox and when). Even then, child processes, `/workspace` files and `stdout` from inside the container are not logged.
+- **Turn on `DATA_WRITE` for `aiplatform.googleapis.com`.** This adds execution calls to Cloud Audit Logs, so GCP records which service account called which sandbox and when. It still logs only API metadata, not the code or output, and because `DATA_WRITE` applies across `aiplatform.googleapis.com`, it can add noticeable Cloud Logging volume if the same project serves heavy Vertex AI traffic.
+- **Log calls in your app.** From your app wrapper or agent tool callbacks, send `user_id`, `session_id`, `sandbox_id`, the submitted code or command, exit status, duration and truncated `stdout`/`stderr` to Cloud Logging or OpenTelemetry. This covers inputs and outputs across all modes, but it cannot see child processes or file changes made inside a script.
+- **Inspect disk state in Shell and BYOC.** Shell supports filesystem snapshots if you need to check state after a run. In BYOC, your runner can diff the working directory before and after a command and return the changed files alongside `stdout` (the container is offline, so it cannot ship logs directly). That takes more work to build and maintain, and neither option gives you full process-level auditing inside a managed sandbox.
 
 ---
 
 ## 4. Idle sandboxes and cleanup
 
-You pay for a sandbox for as long as it stays running (`STATE_RUNNING`), not only during the seconds when code executes.
+A sandbox does not stop billing when a script finishes. You pay for the whole time it stays in `STATE_RUNNING`, including the gaps between user messages and any time left after a user closes the tab.
 
-In Code Execution, there is no `pause()`. Between user messages, and after a user closes the tab and leaves, the sandbox keeps running until your backend deletes it or its TTL (*time to live*) expires. Because the default TTL is 14 days (336 hours), one forgotten sandbox at `$0.188/hour` (at the time of writing) costs around `$63`. In my tests, a Code Execution sandbox left idle for nearly half an hour stayed running with no auto-pause. Setting a short explicit `ttl` (such as `1800s`) and calling `delete()` when a session ends keeps forgotten sandboxes from sitting around.
+How you handle idle time depends on the mode. Code Execution has no `pause()`, and in my tests a sandbox left idle for nearly half an hour kept running with no auto-pause. With a 14-day (336-hour) default TTL and a `$0.188/hour` rate (at the time of writing), a single forgotten sandbox adds up to around `$63` before it expires. Unless your app sets a shorter TTL at creation time (for example 30 minutes) and deletes sandboxes when a session ends, idle instances keep running until they expire.
 
-Shell and BYOC do support `pause()`, `resume()` and disk snapshots, so you can pause a sandbox when a user goes idle instead of paying for it while it waits.
-
-One detail from testing: [Google's sandbox lifecycle docs](https://docs.cloud.google.com/gemini/platform/scale/sandbox/manage-sandboxes) state that requests to a paused sandbox return errors until you call `resume()`. In practice, calling `execute_bash()` on a paused sandbox returns `503 UNAVAILABLE` and starts resuming it automatically. Calling `resume()` yourself after that `503` fails with `400 FAILED_PRECONDITION` because a resume is already running, so it is simpler to just retry `execute_bash()` after a short wait.
+Shell and BYOC do support `pause()`, `resume()` and disk snapshots, so you can pause a sandbox during idle periods instead of paying for compute. Testing Shell turned up a mismatch with the docs: [Google's lifecycle docs](https://docs.cloud.google.com/gemini/platform/scale/sandbox/manage-sandboxes) say requests to a paused sandbox fail until you call `resume()`, but in practice sending a command returns `503 UNAVAILABLE` and starts resuming the sandbox automatically. Calling `resume()` yourself right after that `503` then fails with `400 FAILED_PRECONDITION`, so waiting briefly and retrying the command is simpler.
 
 ![Idle sandbox lifecycle: Code Execution staying running until 14-day TTL versus Shell and BYOC pause and auto-resume](/images/posts/what-a-gvisor-sandbox-isolates/sandbox-idle-lifecycle.svg)
 
@@ -264,6 +220,6 @@ One detail from testing: [Google's sandbox lifecycle docs](https://docs.cloud.go
 
 ## Wrapping up
 
-Gemini Platform Sandboxes are a solid tool for running untrusted agent code. Managed gVisor containers, blocked outbound internet and no GCP credentials inside the container take care of the hardest infrastructure parts. They do have a few quirks and limits, like no `pause()` in Code Execution, long default TTLs and audit logs that stop at the API boundary.
+If you are already on Google Cloud and need to run agent-generated code, Gemini Platform Sandboxes are a solid default. The container isolation holds up out of the box, and you get native IAM integration without managing gVisor or network policies yourself. If you are not tied to GCP or want more control over cold starts and the runtime, platforms like E2B (Firecracker microVMs) and Modal (custom gVisor runtime), or self-hosted gVisor/Firecracker, are worth comparing before committing.
 
-Still, a sandbox does not replace a well-written application. Keeping sessions separate, handling `stdout` and generated files carefully, logging runs in your own backend and cleaning up idle sandboxes are all still part of the app you build around it.
+The main gaps right now are observability, which stops at API-level audit logs, and the lack of `pause()` in Code Execution.
