@@ -10,7 +10,7 @@ Many AI agents now write and run code to analyze files, generate charts or test 
 
 Code sandboxes keep that code away from your backend by running it in an isolated, disposable environment. On Google Cloud, Gemini Platform Sandboxes let you send Python, bash or a custom Docker image through an SDK and run it in a gVisor container managed by Google.
 
-I tested them to see where that isolation actually stops and what your application still has to protect on its own.
+I tested the default configuration across three modes to map the shared-responsibility boundary (what the sandbox enforces on its own versus what your application still has to protect, rather than a kernel-escape pentest).
 
 ---
 
@@ -20,7 +20,7 @@ There are three common ways to isolate untrusted code on Linux:
 
 - **Docker:** gives each container its own filesystem and resource limits and starts in milliseconds. Every container still shares the host's Linux kernel, so a kernel bug can expose the host.
 - **Virtual machines:** give each workload its own OS and kernel, which provides much stronger isolation. They are heavier to run and slower to boot, especially when spinning up short-lived sessions.
-- **gVisor:** aims for the middle ground between the two. It runs containers like Docker, but intercepts and handles most system calls (files, memory, networking) in a user-space kernel instead of passing them straight to the host kernel, giving you stronger isolation without the boot time and overhead of a full VM.
+- **gVisor:** aims for the middle ground between the two. It runs containers like Docker, but intercepts and handles most system calls (files, memory, networking) in a user-space kernel instead of passing them straight to the host kernel, giving you stronger isolation without the boot time and overhead of a full VM. The tradeoff is extra syscall overhead on I/O-heavy workloads and occasional compatibility gaps with less common Linux syscalls.
 
 MicroVMs such as Firecracker or Kata close much of the boot-time gap while keeping a separate kernel per workload, and are used by platforms like AWS Lambda, Fly.io and E2B. They require hardware virtualization (KVM), whereas gVisor can run on standard Linux VMs without nested virtualization, which makes it easier to deploy on existing container platforms like GKE and Cloud Run.
 
@@ -41,7 +41,7 @@ There are four sandbox modes:
 - **Custom Containers (BYOC):** you build your own `linux/amd64` Docker image with whatever language runtime, libraries or CLI tools your agent needs (for example Node.js, a custom Python environment with `polars` and `duckdb`, `git` or internal packages) and push it to Artifact Registry. Unlike Code Execution and Shell, Google does not provide a built-in runner here, so your container starts its own HTTP server on a configured port (for example a `POST /run` endpoint that runs a script or a specific tool and returns the output). The container is not exposed to the public internet: your app sends requests through the sandbox API, and Google forwards them to that port inside the container.
 - **Computer Use:** an isolated Chrome environment for browser agents that navigate websites like a user (taking screenshots, clicking buttons and filling out forms). I skipped this one since this post focuses on running agent-generated code.
 
-From inspecting the container environment, the modes do not even run on the same backend: Code Execution exposes `BORG_CONTAINER_RUNTIME`, while Shell and BYOC expose `KUBERNETES_SERVICE_HOST`, suggesting Borg for Code Execution and Kubernetes for the other two. They do not share the same feature set either, and only Shell and BYOC currently support pausing, resuming and disk snapshots. In my tests, warm no-op calls on Shell and BYOC were also around an order of magnitude faster than Code Execution (~150-250 ms vs ~2.4 s). Here is how the three modes compare:
+From inspecting the container environment, the modes do not even share the same runtime stack: Code Execution exposes `BORG_CONTAINER_RUNTIME`, while Shell and BYOC expose `KUBERNETES_SERVICE_HOST`. They do not share the same feature set either, and only Shell and BYOC currently support pausing, resuming and disk snapshots. In my tests, warm no-op calls on Shell and BYOC were also around an order of magnitude faster than Code Execution (~150–250 ms vs ~2.4 s). Here is how the three modes compare:
 
 | Property           | Code Execution   | Shell                                | BYOC                          |
 | ------------------ | ---------------- | ------------------------------------ | ----------------------------- |
@@ -57,7 +57,7 @@ From inspecting the container environment, the modes do not even run on the same
 
 ## What the gVisor sandbox actually protects you from
 
-Out of the box, the sandbox handles five things at the container and infrastructure layer:
+Out of the box, the sandbox isolates five things:
 
 - **No direct host kernel access:** code running in the sandbox cannot reach the host's Linux kernel directly, cutting off most of the host kernel attack surface that container escapes target. All three modes reported a gVisor kernel, confirming gVisor is active in every mode.
 - **Per-sandbox resource limits:** each sandbox gets its own CPU and memory ceiling (such as `2.0 GiB` RAM in Code Execution or `512 MiB` in Shell). If generated code allocates too much memory or gets stuck in an infinite loop, it hits an out-of-memory error or timeout inside that single sandbox instead of slowing down or crashing your backend and other users' sessions.
@@ -109,7 +109,7 @@ http://169.254.169.254/computeMetadata/v1/ -> BLOCKED (URLError)
 https://example.com -> BLOCKED (URLError)
 ```
 
-This is a sanity check of the default boundaries (kernel, env vars, metadata server and outbound HTTP), not a kernel-escape audit. Code Execution also runs as `uid=0` (`root`), while Shell runs as `appuser` (`uid=999`) with no `sudo` (in BYOC, it depends on the `USER` instruction in your Dockerfile). Root inside gVisor does not give host root access, since syscalls terminate in gVisor's user-space Sentry, but it does let code modify system files or installed Python packages inside that container for the rest of its lifetime.
+This is a sanity check of the default boundaries (kernel, env vars, metadata server and outbound HTTPS/DNS), not a kernel-escape audit. Code Execution also runs as `uid=0` (`root`), while Shell runs as `appuser` (`uid=999`) with no `sudo` (in BYOC, it depends on the `USER` instruction in your Dockerfile). Root inside gVisor does not give host root access, since syscalls terminate in gVisor's user-space Sentry, but it does let code modify system files or installed Python packages inside that container for the rest of its lifetime.
 
 ![Three-layer identity and trust boundary between Agent App, Google Managed Sandbox Service and Untrusted gVisor Container](/images/posts/what-a-gvisor-sandbox-isolates/three-layer-identity.png)
 
@@ -170,7 +170,7 @@ python3 -c "import csv"
 
 - **One sandbox per session:** tie each sandbox to a single user session instead of pooling sandboxes across users or unrelated chats.
 - **Separate untrusted inputs from sensitive steps:** if a workflow inspects an uploaded archive or external repo before running sensitive logic, do not run both in the same sandbox. When you do not need multi-turn state, spin up a fresh sandbox per task and delete it when done.
-- **Run Python with `-I` in Shell and BYOC:** the `-I` (isolated) flag tells Python to ignore the current directory and `PYTHONPATH`, so a stray file in `/workspace` cannot shadow the standard library.
+- **Run Python with `-I` or `-P` in Shell and BYOC:** the `-I` (isolated) flag tells Python to ignore the current directory and `PYTHONPATH`, and `-P` (`PYTHONSAFEPATH=1` on Python 3.11+) drops only the current directory from `sys.path`. Either stops a stray file in `/workspace` from shadowing the standard library (both also block importing local helper modules from `/workspace`, so they fit standalone commands better than multi-file repos).
 
 ---
 
@@ -220,6 +220,6 @@ Shell and BYOC do support `pause()`, `resume()` and disk snapshots, so you can p
 
 ## Wrapping up
 
-If you are already on Google Cloud and need to run agent-generated code, Gemini Platform Sandboxes are a solid default. The container isolation holds up out of the box, and you get native IAM integration without managing gVisor or network policies yourself. If you are not tied to GCP or want more control over cold starts and the runtime, platforms like E2B (Firecracker microVMs) and Modal (custom gVisor runtime), or self-hosted gVisor/Firecracker, are worth comparing before committing.
+If you are already on Google Cloud and need to run agent-generated code, Gemini Platform Sandboxes are a practical choice. The container isolation holds up out of the box, and you get native IAM integration without managing gVisor or network policies yourself. If you are not tied to GCP or want more control over cold starts and the runtime, platforms like E2B (Firecracker microVMs) and Modal (custom gVisor runtime), or self-hosted gVisor/Firecracker, are worth comparing before committing.
 
 The main gaps right now are observability, which stops at API-level audit logs, and the lack of `pause()` in Code Execution.
